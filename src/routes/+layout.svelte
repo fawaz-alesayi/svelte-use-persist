@@ -1,7 +1,6 @@
-<script>
+<script lang="ts">
 	import '../app.css';
+	let { children } = $props();
 </script>
 
-<main class="p-16">
-	<slot />
-</main>
+{@render children()}

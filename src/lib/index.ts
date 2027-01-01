@@ -1,184 +1,148 @@
 import type { Writable } from 'svelte/store';
-import { persisted } from 'svelte-persisted-store';
+import type { StorageOptions } from './storage.js';
+import { browserDraft } from './storage.js';
 import { get } from 'svelte/store';
+import { readField, restoreFields } from './fields.js';
 
-type BasePersistConfig = {
-	/**
-	 * the event to listen to for persisting the form state
-	 *
-	 * @default 'input'
-	 * */
+import type { PersistValue } from './fields.js';
+export type { PersistValue, StorageOptions };
+export type PersistData = Record<string, PersistValue>;
+
+export type PersistConfig = {
+	include?: readonly string[];
+	exclude?: readonly string[];
+	/** Event that saves a field. Defaults to input. */
 	persistOn?: 'input' | 'change' | 'blur';
-
-	/**
-	 * Setting this to `false` will cause the password fields to be persisted. Highly discouraged.
-	 *
-	 * This is a massive security risk, only use this if you know what you are doing.
-	 *
-	 * @default true
-	 * */
+	/** Defaults to true. Never store passwords in browser storage. */
 	ignorePassword?: boolean;
-
-	/**
-	 * Clear local storage that is associated with the element when the form is submitted.
-	 *
-	 * @default true
-	 * */
+	/** Clear on both submit and reset. Defaults to true. */
 	clearOnSubmit?: boolean;
-};
+} & (
+	| (StorageOptions & { store?: never })
+	| { store: Writable<PersistData>; key?: never; storage?: never; ttl?: never }
+);
 
-type PersistConfigWithKey = BasePersistConfig & {
-	key: string;
-
-	/**
-	 * The storage to use for persisting the form state. (local, session)
-	 *
-	 * @default 'local'
-	 */
-	storage?: 'local' | 'session';
-};
-
-type PersistConfigWithStore = BasePersistConfig & {
-	store: Writable<any>;
-};
-type PersistConfig = PersistConfigWithKey | PersistConfigWithStore;
+// Individually mounted checkboxes can share a draft. Never collect values
+// from unrelated controls merely because they have the same name.
+const mounted = new WeakMap<HTMLInputElement, PersistConfig>();
 
 export function persist(element: HTMLElement, config: PersistConfig) {
-	const _config = {
-		persistOn: 'input',
-		ignorePassword: true,
-		clearOnSubmit: true,
-		storage: 'local',
-		...config
-	} as const;
-
-	let _store: Writable<any>;
-	if ('key' in _config) {
-		_store = persisted(
-			_config.key,
-			{},
-			{
-				storage: _config.storage
+	const { persistOn = 'input', ignorePassword = true, clearOnSubmit = true } = config;
+	// Preserve 0.7 key precedence for untyped callers providing both.
+	const store = config.key === undefined ? config.store : undefined;
+	const draft = store
+		? {
+				read: () => get(store),
+				write: (data: PersistData) => store.set(data),
+				clear: () => store.set({})
 			}
-		);
-	} else {
-		_store = _config.store;
+		: browserDraft(config as StorageOptions);
+	const capture = persistOn === 'blur';
+
+	function sameDraft(box: HTMLInputElement) {
+		const other = mounted.get(box);
+		if (!other) return false;
+		return store
+			? other.key === undefined && store === other.store
+			: config.key === other.key && (config.storage ?? 'local') === (other.storage ?? 'local');
 	}
 
-	function handler(event: Event) {
-		save_input(event, element, _store, {
-			ignorePassword: _config.ignorePassword
-		});
+	function allowed(name: string) {
+		return (!config.include || config.include.includes(name)) && !config.exclude?.includes(name);
 	}
-
-	function clearLocalStorage(_: Event) {
-		if (_config.clearOnSubmit) {
-			_store.set({});
+	function selected() {
+		const data = draft.read();
+		const blocked = new Set<string>();
+		for (const node of [element, ...element.querySelectorAll('input')]) {
+			if (
+				node instanceof HTMLInputElement &&
+				(node.type === 'file' || (ignorePassword && node.type === 'password'))
+			)
+				blocked.add(node.name);
+		}
+		return Object.fromEntries(
+			Object.entries(data).filter(([name]) => allowed(name) && !blocked.has(name))
+		) as PersistData;
+	}
+	let restoring = false;
+	function restore() {
+		restoring = true;
+		try {
+			restoreFields(element, selected(), ignorePassword);
+		} finally {
+			restoring = false;
 		}
 	}
+	function save() {
+		const data: PersistData = Object.create(null);
+		const next = selected();
+		for (const node of [element, ...element.querySelectorAll('input,select,textarea')]) {
+			if (
+				node instanceof HTMLInputElement &&
+				node.type === 'radio' &&
+				allowed(node.name) &&
+				(node !== element || next[node.name] === node.value)
+			)
+				delete next[node.name];
+			const field = readField(element, node, ignorePassword, sameDraft);
+			if (field && allowed(field.name)) data[field.name] = field.value;
+		}
+		draft.write({ ...next, ...data });
+	}
+	function onInput(event: Event) {
+		if (restoring) return;
+		const field = readField(element, event.target, ignorePassword, sameDraft);
+		if (field && allowed(field.name)) draft.write({ ...selected(), [field.name]: field.value });
+	}
+	function onClear() {
+		if (clearOnSubmit) draft.clear();
+	}
 
-	load_cached_values(element, _store, {
-		ignorePassword: _config.ignorePassword
-	});
-
-	element.addEventListener(_config.persistOn, handler);
-	element.addEventListener('submit', clearLocalStorage);
-	element.addEventListener('reset', clearLocalStorage);
-
+	if (element instanceof HTMLInputElement) mounted.set(element, config);
+	restore();
+	element.addEventListener(persistOn, onInput, capture);
+	element.addEventListener('submit', onClear);
+	element.addEventListener('reset', onClear);
 	return {
+		save,
+		restore,
+		clear: draft.clear,
 		destroy() {
-			element.removeEventListener(_config.persistOn, handler);
-			element.removeEventListener('submit', clearLocalStorage);
-			element.removeEventListener('reset', clearLocalStorage);
+			if (element instanceof HTMLInputElement) mounted.delete(element);
+			element.removeEventListener(persistOn, onInput, capture);
+			element.removeEventListener('submit', onClear);
+			element.removeEventListener('reset', onClear);
 		}
 	};
 }
 
-function save_input(
-	event: Event,
-	element: HTMLElement,
-	store: Writable<any>,
-	config: {
-		ignorePassword: boolean;
-	}
-) {
-	const input = event.target;
-	const value = get(store);
-	if (input instanceof HTMLSelectElement) {
-		store.set({ ...value, [input.name]: input.selectedIndex });
-	} else if (input instanceof HTMLInputElement) {
-		if (input.type === 'password' && config.ignorePassword) {
-			return;
-		} else if (input.type === 'checkbox') {
-			const inputs: NodeListOf<HTMLInputElement> = element.querySelectorAll(`input[name="${input.name}"][type="checkbox"]`);
-			if (inputs.length > 1) {
-				const values = Array.from(inputs)
-					.filter((input) => input.checked)
-					.map((input) => input.value);
-				store.set({ ...value, [input.name]: values });
-			} else {
-				store.set({ ...value, [input.name]: input.checked ? input.value : null });
-			}
-
-		} else if (input.type === 'radio') {
-			if (input.checked) {
-				store.set({ ...value, [input.name]: input.value });
-			}
-		} else {
-			store.set({ ...value, [input.name]: input.value });
-		}
-	} else if (input instanceof HTMLTextAreaElement) {
-		store.set({ ...value, [input.name]: input.value });
-	}
+/** Svelte 5.29+ attachment. The action remains available for older components. */
+export function persistDraft(config: PersistConfig) {
+	return (element: HTMLElement) => persist(element, config).destroy;
 }
-const load_cached_values = (
-	element: HTMLElement,
-	store: Writable<any>,
-	config: {
-		ignorePassword: boolean;
-	}
-) => {
-	const storeEntries = Object.entries(get(store));
-	for (let i = 0; i < storeEntries.length; i++) {
-		const [key, value] = storeEntries[i];
-		if (element.attributes.getNamedItem('name')?.value === key) {
-			load_data(element, value, config);
-		}
-		const inputs = element.querySelectorAll(`[name="${key}"]`);
-		for (let j = 0; j < inputs.length; j++) {
-			load_data(inputs[j], value, config);
-		}
-	}
-};
 
-function load_data(element: Element, value: unknown, config: { ignorePassword: boolean }) {
-	if (element instanceof HTMLInputElement) {
-		if (element.type === 'radio') {
-			if (element.value === value) {
-				element.checked = true;
-				element.dispatchEvent(new Event('change', { bubbles: true }));
-			}
-		} else if (element.type === 'checkbox') {
-			if (Array.isArray(value)) {
-				// Grouped checkbox
-				element.checked = value.includes(element.value);
-			} else {
-				// Single checkbox
-				element.checked = element.value === value;
-			}
-			element.dispatchEvent(new Event('change', { bubbles: true }));
-		} else if (element.type === 'password' && !config.ignorePassword) {
-			element.value = value as string;
-			element.dispatchEvent(new Event('input', { bubbles: true }));
-		} else {
-			element.value = value as string;
-			element.dispatchEvent(new Event('input', { bubbles: true }));
+/** One controller per mounted form or field. */
+export function createDraft(config: PersistConfig) {
+	let active: ReturnType<typeof persist> | undefined;
+	return {
+		attach(element: HTMLElement) {
+			if (active) throw new Error('Use one draft controller per element');
+			const handle = persist(element, config);
+			active = handle;
+			return () => {
+				handle.destroy();
+				if (active === handle) active = undefined;
+			};
+		},
+		save() {
+			active?.save();
+		},
+		restore() {
+			active?.restore();
+		},
+		clear() {
+			if (config.key === undefined) config.store.set({});
+			else browserDraft(config).clear();
 		}
-	} else if (element instanceof HTMLTextAreaElement) {
-		element.value = value as string;
-		element.dispatchEvent(new Event('input', { bubbles: true }));
-	} else if (element instanceof HTMLSelectElement) {
-		element.selectedIndex = value as number;
-		element.dispatchEvent(new Event('change', { bubbles: true }));
-	}
+	};
 }
