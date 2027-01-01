@@ -6,7 +6,7 @@ Restore unfinished forms after a reload. Use a Svelte action, a Svelte 5 attachm
 
 ## Demo
 
-[Try it out here!](https://svelte-use-presist.vercel.app)
+[Try it out here!](https://svelte-use-persist.pages.dev/)
 
 ## Installation
 
