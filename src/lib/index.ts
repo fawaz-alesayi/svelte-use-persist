@@ -2,7 +2,7 @@ import type { Writable } from 'svelte/store';
 import type { StorageOptions } from './storage.js';
 import { browserDraft } from './storage.js';
 import { get } from 'svelte/store';
-import { readField, restoreFields } from './fields.js';
+import { eligible, readField, restoreFields } from './fields.js';
 
 import type { PersistValue } from './fields.js';
 export type { PersistValue, StorageOptions };
@@ -15,6 +15,8 @@ export type PersistConfig = {
 	persistOn?: 'input' | 'change' | 'blur';
 	/** Defaults to true. Never store passwords in browser storage. */
 	ignorePassword?: boolean;
+	/** Include input[type=hidden] in saves and restores. Defaults to false. */
+	includeHidden?: boolean;
 	/** Clear on both submit and reset. Defaults to true. */
 	clearOnSubmit?: boolean;
 } & (
@@ -27,7 +29,13 @@ export type PersistConfig = {
 const mounted = new WeakMap<HTMLInputElement, PersistConfig>();
 
 export function persist(element: HTMLElement, config: PersistConfig) {
-	const { persistOn = 'input', ignorePassword = true, clearOnSubmit = true } = config;
+	const {
+		persistOn = 'input',
+		ignorePassword = true,
+		includeHidden = false,
+		clearOnSubmit = true
+	} = config;
+	const policy = { ignorePassword, includeHidden };
 	// Preserve 0.7 key precedence for untyped callers providing both.
 	const store = config.key === undefined ? config.store : undefined;
 	const draft = store
@@ -53,13 +61,19 @@ export function persist(element: HTMLElement, config: PersistConfig) {
 	function selected() {
 		const data = draft.read();
 		const blocked = new Set<string>();
-		for (const node of [element, ...element.querySelectorAll('input')]) {
+		// Hidden fallbacks often share a name with an editable checkbox.
+		const hidden = new Set<string>();
+		const editable = new Set<string>();
+		for (const node of [element, ...element.querySelectorAll('input,select,textarea')]) {
+			if (eligible(node, policy)) editable.add(node.name);
+			else if (node instanceof HTMLInputElement && node.type === 'hidden') hidden.add(node.name);
 			if (
 				node instanceof HTMLInputElement &&
 				(node.type === 'file' || (ignorePassword && node.type === 'password'))
 			)
 				blocked.add(node.name);
 		}
+		for (const name of hidden) if (!editable.has(name)) blocked.add(name);
 		return Object.fromEntries(
 			Object.entries(data).filter(([name]) => allowed(name) && !blocked.has(name))
 		) as PersistData;
@@ -68,7 +82,7 @@ export function persist(element: HTMLElement, config: PersistConfig) {
 	function restore() {
 		restoring = true;
 		try {
-			restoreFields(element, selected(), ignorePassword);
+			restoreFields(element, selected(), policy);
 		} finally {
 			restoring = false;
 		}
@@ -84,14 +98,14 @@ export function persist(element: HTMLElement, config: PersistConfig) {
 				(node !== element || next[node.name] === node.value)
 			)
 				delete next[node.name];
-			const field = readField(element, node, ignorePassword, sameDraft);
+			const field = readField(element, node, policy, sameDraft);
 			if (field && allowed(field.name)) data[field.name] = field.value;
 		}
 		draft.write({ ...next, ...data });
 	}
 	function onInput(event: Event) {
 		if (restoring) return;
-		const field = readField(element, event.target, ignorePassword, sameDraft);
+		const field = readField(element, event.target, policy, sameDraft);
 		if (field && allowed(field.name)) draft.write({ ...selected(), [field.name]: field.value });
 	}
 	function onClear() {

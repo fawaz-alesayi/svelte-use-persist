@@ -119,7 +119,10 @@ use `use:persist` as before or call `persist(element, options)` in `onMount` and
   a saved draft yourself, remove its storage key or call `store.set({})`. This
   does not change the currently displayed values.
 - Passwords are ignored on save and restore by default. Do not set
-  `ignorePassword: false` for real credentials. File inputs, action buttons and unnamed fields are skipped. Manual saves include hidden fields; exclude CSRF tokens and other secrets by name.
+  `ignorePassword: false` for real credentials. File inputs, action buttons and unnamed fields are skipped. By default, `<input type="hidden">` is skipped on automatic saves, manual snapshots and restore.
+  Set `includeHidden: true` to opt in. Names are not special-cased: when opting in, use
+  `exclude` for CSRF tokens or other sensitive fields. Previously cached hidden-only fields are
+  dropped on the next draft write. This setting does not affect `persistedState`.
   Use a unique key per user and form, and clear private drafts on sign-out.
 - A single checkbox stores its value or `null`. Groups and multiple selects store
   string arrays. Single selects store the selected index. Other values are strings.

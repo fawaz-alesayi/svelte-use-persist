@@ -1,12 +1,14 @@
 export type PersistValue = string | string[] | number | null;
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-function eligible(node: EventTarget | null, ignorePassword: boolean): node is Field {
+export type FieldPolicy = { ignorePassword: boolean; includeHidden: boolean };
+export function eligible(node: EventTarget | null, policy: FieldPolicy): node is Field {
 	if (node instanceof HTMLInputElement) {
 		return (
 			!!node.name &&
 			!['file', 'submit', 'reset', 'button', 'image'].includes(node.type) &&
-			!(ignorePassword && node.type === 'password')
+			(policy.includeHidden || node.type !== 'hidden') &&
+			!(policy.ignorePassword && node.type === 'password')
 		);
 	}
 	return (node instanceof HTMLSelectElement || node instanceof HTMLTextAreaElement) && !!node.name;
@@ -15,10 +17,10 @@ function eligible(node: EventTarget | null, ignorePassword: boolean): node is Fi
 export function readField(
 	root: HTMLElement,
 	node: EventTarget | null,
-	ignorePassword: boolean,
+	policy: FieldPolicy,
 	sameDraft: (box: HTMLInputElement) => boolean
 ): { name: string; value: PersistValue } | undefined {
-	if (!eligible(node, ignorePassword)) return;
+	if (!eligible(node, policy)) return;
 	const { name, value } = node;
 	if (node instanceof HTMLSelectElement) {
 		return {
@@ -46,13 +48,12 @@ export function readField(
 export function restoreFields(
 	root: HTMLElement,
 	data: Record<string, unknown>,
-	ignorePassword: boolean
+	policy: FieldPolicy
 ) {
 	// Set the whole group before notifying bind:group, which reads its siblings.
 	const events: [Field, string][] = [];
 	for (const node of [root, ...root.querySelectorAll('input,textarea,select')]) {
-		if (!eligible(node, ignorePassword) || !Object.prototype.hasOwnProperty.call(data, node.name))
-			continue;
+		if (!eligible(node, policy) || !Object.prototype.hasOwnProperty.call(data, node.name)) continue;
 		const value = data[node.name];
 		if (node instanceof HTMLSelectElement) {
 			if (node.multiple && Array.isArray(value)) {

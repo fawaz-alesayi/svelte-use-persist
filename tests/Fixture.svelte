@@ -9,6 +9,8 @@
 	const choice = persistedState<string | null>(null, { key: 'choice' });
 	const store = writable({ qty: 5, plan: 'removed' });
 	const controller = createDraft({ store });
+	const regular = createDraft({ key: 'regular' });
+	const opted = createDraft({ key: 'opted', includeHidden: true, exclude: ['secret'] });
 </script>
 
 <button
@@ -41,3 +43,18 @@
 	Save radios
 </button>
 {#if open}<ClosingChild close={() => (open = false)} />{/if}
+
+<section {@attach regular.attach}>
+	<input name="session" type="hidden" value="fresh" />
+	<input name="_csrf" aria-label="Visible field" />
+	<input name="enabled" type="hidden" value="off" />
+	<input name="enabled" type="checkbox" value="yes" aria-label="Enabled" />
+	<button onclick={regular.save}>Save regular</button>
+	<button onclick={regular.restore}>Restore regular</button>
+</section>
+<section {@attach opted.attach}>
+	<input name="_token" type="hidden" value="first" />
+	<input name="secret" type="hidden" value="private" />
+	<button onclick={opted.save}>Save opted</button>
+	<button onclick={opted.restore}>Restore opted</button>
+</section>

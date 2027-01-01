@@ -70,3 +70,39 @@ for (const action of ['clear', 'save', 'edit']) {
 		);
 	});
 }
+
+test('hidden inputs are ignored without suppressing visible fields or checkbox fallbacks', async ({
+	page
+}) => {
+	const hidden = page.locator('[name=session]');
+	await page.evaluate(
+		() => (localStorage.regular = JSON.stringify({ session: 'stale', enabled: 'yes' }))
+	);
+	await page.getByText('Restore regular').click();
+	await expect(hidden).toHaveValue('fresh');
+	await expect(page.getByLabel('Enabled')).toBeChecked();
+	await hidden.dispatchEvent('input');
+	expect(await page.evaluate(() => JSON.parse(localStorage.regular).session)).toBe('stale');
+	await page.getByLabel('Visible field').fill('ordinary');
+	expect(await page.evaluate(() => JSON.parse(localStorage.regular))).toEqual({
+		_csrf: 'ordinary',
+		enabled: 'yes'
+	});
+	await page.getByText('Save regular').click();
+	expect(await page.evaluate(() => JSON.parse(localStorage.regular))).toEqual({
+		_csrf: 'ordinary',
+		enabled: 'yes'
+	});
+});
+
+test('includeHidden respects explicit exclusions but never guesses names', async ({ page }) => {
+	const field = page.locator('[name=_token]');
+	await field.dispatchEvent('input');
+	expect(await page.evaluate(() => JSON.parse(localStorage.opted))).toEqual({ _token: 'first' });
+	await field.evaluate((el) => ((el as HTMLInputElement).value = 'second'));
+	await page.getByText('Save opted').click();
+	expect(await page.evaluate(() => JSON.parse(localStorage.opted))).toEqual({ _token: 'second' });
+	await field.evaluate((el) => ((el as HTMLInputElement).value = 'changed'));
+	await page.getByText('Restore opted').click();
+	await expect(field).toHaveValue('second');
+});
