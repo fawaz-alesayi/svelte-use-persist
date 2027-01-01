@@ -3,4 +3,4 @@
 	let { children } = $props();
 </script>
 
-{@render children()}
+<main class="p-16">{@render children()}</main>

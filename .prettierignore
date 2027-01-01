@@ -14,3 +14,4 @@ yarn.lock
 
 dist
 test-results
+static/original-theme.min.css

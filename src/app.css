@@ -1,120 +1,28 @@
-:root {
-	font:
-		16px/1.5 system-ui,
-		sans-serif;
-	color: #173b36;
-	background: #f6f6ee;
-	accent-color: #176659;
+.examples {
+	display: grid;
+	gap: 2rem;
+	margin-top: 2rem;
 }
-* {
-	box-sizing: border-box;
+.examples section {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1rem;
 }
-body {
-	max-width: 62rem;
-	margin: auto;
-	padding: 2rem clamp(1rem, 4vw, 3rem) 5rem;
-}
-nav,
 .buttons {
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
 	gap: 0.5rem;
 	flex-wrap: wrap;
 }
-a {
-	color: inherit;
-	text-underline-offset: 0.25rem;
-}
-h1,
-.count {
-	font:
-		normal clamp(3rem, 8vw, 6rem)/0.98 Georgia,
-		serif;
-	letter-spacing: -0.05em;
-	margin: 2.5rem 0 1rem;
-}
-h2 {
-	font:
-		normal 2rem/1.15 Georgia,
-		serif;
-	margin: 0;
-}
-p {
-	max-width: 52ch;
-	margin: 0.2rem 0 0.8rem;
-	color: #47615c;
-}
-small,
-code {
-	font:
-		0.85rem/1.5 ui-monospace,
-		monospace;
-	color: #48675d;
-}
-main,
-.examples,
-section,
-form {
-	display: grid;
-	gap: 1rem;
-	min-width: 0;
-}
-main {
-	margin-top: 2rem;
-}
-.examples {
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-}
-section,
-form {
-	align-content: start;
-	gap: 0.6rem;
-	padding: clamp(1rem, 3vw, 2rem);
-	background: white;
-	border: 1px solid #d9e0d9;
-	border-radius: 1rem;
-}
-.examples section:first-child {
-	background: #e3f1dc;
-}
-label[for],
-strong {
-	font-weight: 600;
-	margin-top: 0.5rem;
-}
-input,
-textarea,
-select,
-button {
-	font: inherit;
-	min-width: 0;
-	border: 1px solid #9cafa7;
-	border-radius: 0.5rem;
-	padding: 0.6rem;
-}
-input[type='color'] {
-	padding: 0.1rem;
-	width: 100%;
-	height: 3rem;
-}
-button {
-	cursor: pointer;
-	background: #105448;
-	border-color: #105448;
-	color: white;
-	font-weight: 600;
-	padding: 0.65rem 1rem;
-}
-button.secondary {
-	background: transparent;
-	color: #105448;
-}
-button:hover {
-	background: #173b36;
-	color: white;
-}
-:focus-visible {
-	outline: 3px solid #a4501a;
-	outline-offset: 2px;
+@media (max-width: 600px) {
+	main.p-16 {
+		padding: 1rem;
+		min-width: 0;
+		width: 100%;
+	}
+	input,
+	textarea,
+	select {
+		max-width: 100%;
+	}
 }
